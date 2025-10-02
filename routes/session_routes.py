@@ -1,0 +1,226 @@
+from fastapi import APIRouter, HTTPException, Depends
+from typing import Optional
+from pydantic import BaseModel
+from services.auth_service import get_current_user
+from services.rag_pipeline import async_graph
+from model.session import session
+from model.user import User  # Assuming you have a User model
+from config import kb_collection
+
+router = APIRouter()
+
+class ChatQuery(BaseModel):
+    query: str
+    session_id: Optional[str] = None
+
+
+async def process_query(user_id, query, session_id):
+    # Prepare the state for LangGraph
+    state = {
+        "configurable": {"thread_id": session_id},
+        "messages": [{"type": "human", "content": query}],
+        "user_id": user_id
+    }
+    # Run the async graph
+    result = await async_graph.ainvoke(state)
+    # Extract answer and sources
+    answer = ""
+    sources = []
+    for msg in result["messages"]:
+        if msg.type == "ai":
+            answer = msg.content
+        if msg.type == "tool":
+            sources.extend(getattr(msg, "artifact", []))
+    return {"answer": answer, "sources": sources}
+
+@router.post("/api/chat/query")
+async def chat_query(
+    query_data: ChatQuery,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Handles a chat query from the user, processes it through the RAG pipeline,
+    and returns the answer and sources. If no session_id is provided, a new session is created.
+    """
+    try:
+        # Validate query
+        if not query_data.query or not query_data.query.strip():
+            raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+        # Get or create session
+        session = None
+        if query_data.session_id:
+            session = session.find_by_id(query_data.session_id)
+            if not session or session.user_id != current_user.user_id:
+                raise HTTPException(status_code=404, detail="session not found")
+        else:
+            session = session(current_user.user_id)
+            session.save()
+
+        # Prepare state for LangGraph RAG pipeline
+        state = {
+            "messages": [{"type": "human", "content": query_data.query}],
+            "user_id": current_user.user_id
+        }
+        config = {"configurable": {"thread_id": session.session_id}}
+        
+        # Check if user has any documents
+        doc_count = kb_collection.count_documents({"user_id": current_user.user_id}) if kb_collection is not None else 0
+        print(f"USER HAS {doc_count} DOCUMENT CHUNKS IN KB")
+        
+        # Check what's actually in the database
+        if kb_collection is not None:
+            sample_doc = kb_collection.find_one({"user_id": current_user.user_id})
+            if sample_doc:
+                print(f"SAMPLE DOCUMENT KEYS: {list(sample_doc.keys())}")
+                print(f"HAS EMBEDDING: {'embedding' in sample_doc}")
+                if 'content' in sample_doc:
+                    print(f"CONTENT PREVIEW: {sample_doc['content'][:100]}...")
+        
+        print("STATE SENT TO LANGGRAPH:", state)
+        print("CONFIG SENT TO LANGGRAPH:", config)
+        # Run the async graph (RAG pipeline)
+        result = await async_graph.ainvoke(state, config)
+        print("RESULT FROM LANGGRAPH:", result)
+
+        # Extract answer and sources
+        answer = ""
+        raw_sources = []
+        for msg in result["messages"]:
+            if msg.type == "ai":
+                answer = msg.content
+            if msg.type == "tool":
+                artifact = getattr(msg, "artifact", [])
+                if artifact:
+                    raw_sources.extend(artifact)
+        
+        # Simplify sources to just document names
+        sources = []
+        for source in raw_sources:
+            if hasattr(source, 'metadata'):
+                # Document object
+                doc_name = source.metadata.get("document_name", "Unknown")
+            elif isinstance(source, dict) and 'metadata' in source:
+                # Dict object
+                doc_name = source['metadata'].get("document_name", "Unknown")
+            else:
+                doc_name = "Unknown"
+            sources.append(doc_name)
+        sources = list(set(sources))  # Remove duplicates
+        
+        print(f"EXTRACTED ANSWER: {answer}")
+
+        # Save the session messages
+        session.add_message('user', query_data.query)
+        session.add_message('assistant', answer, sources)
+        session.save()
+
+        return {
+            "answer": answer,
+            "sources": sources,
+            "session_id": session.session_id
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
+
+@router.post("/api/chat/sessions/new")
+async def create_session(current_user: User = Depends(get_current_user)):
+    try:
+        session = session(current_user.user_id)
+        session.save()
+        
+        return {
+            "session_id": session.session_id,
+            "message": "New session created"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/api/chat/sessions")
+async def get_sessions(current_user: User = Depends(get_current_user)):
+    try:
+        sessions = session.find_by_user(current_user.user_id)
+        return {
+            "sessions": [
+                {
+                    "id": conv.session_id,
+                    "session_id": conv.session_id,
+                    "created_at": conv.created_at.isoformat(),
+                    "message_count": len(conv.messages),
+                    "last_message": conv.messages[-1]['content'][:50] + '...' if conv.messages and len(conv.messages) > 0 else 'New session'
+                }
+                for conv in sessions
+            ]
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/api/chat/sessions/{session_id}")
+async def get_session(session_id: str, current_user: User = Depends(get_current_user)):
+    try:
+        # Validate session ID format
+        if not session_id.replace('-', '').replace('_', '').isalnum():
+            raise HTTPException(status_code=400, detail="Invalid session ID format")
+        
+        session = session.find_by_id(session_id)
+        if not session or session.user_id != current_user.user_id:
+            raise HTTPException(status_code=404, detail="session not found")
+        
+        return {
+            "session": {
+                "id": session.session_id,
+                "messages": session.messages,
+                "created_at": session.created_at.isoformat()
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/api/chat/sessions/{session_id}")
+async def delete_session(session_id: str, current_user: User = Depends(get_current_user)):
+    try:
+        # Validate session ID format
+        if not session_id.replace('-', '').replace('_', '').isalnum():
+            raise HTTPException(status_code=400, detail="Invalid session ID format")
+        
+        print(f"Attempting to delete session: {session_id} for user: {current_user.user_id}")
+        
+        session = session.find_by_id(session_id)
+        if not session or session.user_id != current_user.user_id:
+            raise HTTPException(status_code=404, detail="session not found")
+        
+        print(f"Found session, proceeding with deletion")
+        
+        # Delete from session collection
+        session.delete()
+        print(f"session deleted from main collection")
+        
+        # Delete LangGraph checkpoint
+        from config import aclient
+        if aclient is not None:
+            try:
+                import asyncio
+                async def delete_checkpoint():
+                    checkpoints_collection = aclient["rag_checkpointer"]["checkpoints"]
+                    result = await checkpoints_collection.delete_many({"thread_id": session_id})
+                    print(f"Checkpoint deletion result: {result.deleted_count} documents deleted")
+                
+                # Use direct await instead of creating new event loop
+                await delete_checkpoint()
+            except Exception as checkpoint_error:
+                print(f"Error deleting checkpoint: {checkpoint_error}")
+        
+        return {"message": "session deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Delete session error: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
