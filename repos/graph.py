@@ -4,7 +4,7 @@ from langchain_core.messages import ToolMessage
 from repos.assistants import Assistant, CompleteOrEscalate, ToProductAssistant, ToOrderAssistant, product_runnable, order_runnable, product_tools, order_tools, assistant_runnable, primary_assistant_tools
 from repos.state import State
 from typing import Literal
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.mongodb import AsyncMongoDBSaver
 from langgraph.graph import StateGraph, START,END
 from langgraph.prebuilt import tools_condition
 from langchain_core.messages import ToolMessage
@@ -77,7 +77,10 @@ def pop_dialog_state(state: State) -> dict:
 builder = StateGraph(State)
 
 def user_info(state: State):
-    return {"user_info": {}}
+    return {
+        "user_info": state.get("user_info", {}),
+        "jwt_token": state.get("jwt_token", "")
+    }
 
 builder.add_node("fetch_user_info", user_info)
 builder.add_edge(START, "fetch_user_info")
@@ -179,24 +182,14 @@ def route_to_workflow(
 
 builder.add_conditional_edges("fetch_user_info", route_to_workflow)
 
-memory = MemorySaver()
-graph = builder.compile(checkpointer=memory)
+from utility.config import aclient
 
-try:
-    from IPython.display import Image
-    img = Image(graph.get_graph().draw_mermaid_png())
-    img_data = img.data
+async_memory = AsyncMongoDBSaver(
+    client=aclient,
+    db_name="multiagent_checkpointer"
+)
 
-    # Get the directory of the current script
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    file_name = "graph1.png"
-    file_path = os.path.join(script_dir, file_name)
+graph = builder.compile(checkpointer=async_memory)
 
-    # Save the image data to a file
-    with open(file_path, "wb") as f:
-        f.write(img_data)
-
-    print(f"Image saved to {file_path}")
-
-except Exception as e:
-    print(f"An error occurred: {e}")
+# Graph visualization disabled for production
+print("Multi-agent graph compiled successfully")

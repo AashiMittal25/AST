@@ -1,11 +1,10 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Header
 from typing import Optional
 from pydantic import BaseModel
-from services.auth_service import get_current_user
-from services.rag_pipeline import async_graph
-from model.session import session
-from model.user import User  # Assuming you have a User model
-from config import kb_collection
+from repos.graph import graph
+from utility.config import kb_collection
+from utility.auth_util import extract_user_info_from_jwt, validate_jwt
+from models.session import Session
 
 router = APIRouter()
 
@@ -36,7 +35,7 @@ async def process_query(user_id, query, session_id):
 @router.post("/api/chat/query")
 async def chat_query(
     query_data: ChatQuery,
-    current_user: User = Depends(get_current_user)
+    authorization: str = Header(None)
 ):
     """
     Handles a chat query from the user, processes it through the RAG pipeline,
@@ -47,30 +46,38 @@ async def chat_query(
         if not query_data.query or not query_data.query.strip():
             raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
+        # Extract JWT token and validate
+        jwt_token = authorization.replace("Bearer ", "") if authorization else ""
+        if not validate_jwt(jwt_token):
+            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        
+        user_info = extract_user_info_from_jwt(jwt_token)
+        
         # Get or create session
         session = None
         if query_data.session_id:
-            session = session.find_by_id(query_data.session_id)
-            if not session or session.user_id != current_user.user_id:
+            session_obj = Session.find_by_id(query_data.session_id)
+            if not session_obj or session_obj.user_id != user_info["user_id"]:
                 raise HTTPException(status_code=404, detail="session not found")
         else:
-            session = session(current_user.user_id)
-            session.save()
+            session_obj = Session(user_info["user_id"])
+            session_obj.save()
 
         # Prepare state for LangGraph RAG pipeline
         state = {
             "messages": [{"type": "human", "content": query_data.query}],
-            "user_id": current_user.user_id
+            "user_info": user_info,
+            "jwt_token": jwt_token
         }
-        config = {"configurable": {"thread_id": session.session_id}}
+        config = {"configurable": {"thread_id": session_obj.session_id}}
         
         # Check if user has any documents
-        doc_count = kb_collection.count_documents({"user_id": current_user.user_id}) if kb_collection is not None else 0
+        doc_count = kb_collection.count_documents({"user_id": user_info["user_id"]}) if kb_collection is not None else 0
         print(f"USER HAS {doc_count} DOCUMENT CHUNKS IN KB")
         
         # Check what's actually in the database
         if kb_collection is not None:
-            sample_doc = kb_collection.find_one({"user_id": current_user.user_id})
+            sample_doc = kb_collection.find_one({"user_id": user_info["user_id"]})
             if sample_doc:
                 print(f"SAMPLE DOCUMENT KEYS: {list(sample_doc.keys())}")
                 print(f"HAS EMBEDDING: {'embedding' in sample_doc}")
@@ -80,7 +87,7 @@ async def chat_query(
         print("STATE SENT TO LANGGRAPH:", state)
         print("CONFIG SENT TO LANGGRAPH:", config)
         # Run the async graph (RAG pipeline)
-        result = await async_graph.ainvoke(state, config)
+        result = await graph.ainvoke(state, config)
         print("RESULT FROM LANGGRAPH:", result)
 
         # Extract answer and sources
@@ -111,14 +118,14 @@ async def chat_query(
         print(f"EXTRACTED ANSWER: {answer}")
 
         # Save the session messages
-        session.add_message('user', query_data.query)
-        session.add_message('assistant', answer, sources)
-        session.save()
+        session_obj.add_message('user', query_data.query)
+        session_obj.add_message('assistant', answer, sources)
+        session_obj.save()
 
         return {
             "answer": answer,
             "sources": sources,
-            "session_id": session.session_id
+            "session_id": session_obj.session_id
         }
     except HTTPException:
         raise
@@ -128,22 +135,32 @@ async def chat_query(
         raise HTTPException(status_code=500, detail=f"Chat error: {str(e)}")
 
 @router.post("/api/chat/sessions/new")
-async def create_session(current_user: User = Depends(get_current_user)):
+async def create_session(authorization: str = Header(None)):
     try:
-        session = session(current_user.user_id)
-        session.save()
+        jwt_token = authorization.replace("Bearer ", "") if authorization else ""
+        if not validate_jwt(jwt_token):
+            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        
+        user_info = extract_user_info_from_jwt(jwt_token)
+        session_obj = Session(user_info["user_id"])
+        session_obj.save()
         
         return {
-            "session_id": session.session_id,
+            "session_id": session_obj.session_id,
             "message": "New session created"
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/chat/sessions")
-async def get_sessions(current_user: User = Depends(get_current_user)):
+async def get_sessions(authorization: str = Header(None)):
     try:
-        sessions = session.find_by_user(current_user.user_id)
+        jwt_token = authorization.replace("Bearer ", "") if authorization else ""
+        if not validate_jwt(jwt_token):
+            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        
+        user_info = extract_user_info_from_jwt(jwt_token)
+        sessions = Session.find_by_user(user_info["user_id"])
         return {
             "sessions": [
                 {
@@ -160,21 +177,26 @@ async def get_sessions(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/chat/sessions/{session_id}")
-async def get_session(session_id: str, current_user: User = Depends(get_current_user)):
+async def get_session(session_id: str, authorization: str = Header(None)):
     try:
         # Validate session ID format
         if not session_id.replace('-', '').replace('_', '').isalnum():
             raise HTTPException(status_code=400, detail="Invalid session ID format")
         
-        session = session.find_by_id(session_id)
-        if not session or session.user_id != current_user.user_id:
+        jwt_token = authorization.replace("Bearer ", "") if authorization else ""
+        if not validate_jwt(jwt_token):
+            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        
+        user_info = extract_user_info_from_jwt(jwt_token)
+        session_obj = Session.find_by_id(session_id)
+        if not session_obj or session_obj.user_id != user_info["user_id"]:
             raise HTTPException(status_code=404, detail="session not found")
         
         return {
             "session": {
-                "id": session.session_id,
-                "messages": session.messages,
-                "created_at": session.created_at.isoformat()
+                "id": session_obj.session_id,
+                "messages": session_obj.messages,
+                "created_at": session_obj.created_at.isoformat()
             }
         }
     except HTTPException:
@@ -183,26 +205,31 @@ async def get_session(session_id: str, current_user: User = Depends(get_current_
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/api/chat/sessions/{session_id}")
-async def delete_session(session_id: str, current_user: User = Depends(get_current_user)):
+async def delete_session(session_id: str, authorization: str = Header(None)):
     try:
         # Validate session ID format
         if not session_id.replace('-', '').replace('_', '').isalnum():
             raise HTTPException(status_code=400, detail="Invalid session ID format")
         
-        print(f"Attempting to delete session: {session_id} for user: {current_user.user_id}")
+        jwt_token = authorization.replace("Bearer ", "") if authorization else ""
+        if not validate_jwt(jwt_token):
+            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
         
-        session = session.find_by_id(session_id)
-        if not session or session.user_id != current_user.user_id:
+        user_info = extract_user_info_from_jwt(jwt_token)
+        print(f"Attempting to delete session: {session_id} for user: {user_info['user_id']}")
+        
+        session_obj = Session.find_by_id(session_id)
+        if not session_obj or session_obj.user_id != user_info["user_id"]:
             raise HTTPException(status_code=404, detail="session not found")
         
         print(f"Found session, proceeding with deletion")
         
         # Delete from session collection
-        session.delete()
+        session_obj.delete()
         print(f"session deleted from main collection")
         
         # Delete LangGraph checkpoint
-        from config import aclient
+        from utility.config import aclient
         if aclient is not None:
             try:
                 import asyncio

@@ -17,7 +17,13 @@ class Assistant:
 
     def __call__(self, state: State, config: RunnableConfig):
         while True:
-            result = self.runnable.invoke(state)
+            # Pass JWT token and user info to the runnable context
+            context_state = {
+                **state,
+                "jwt_token": state.get("jwt_token", ""),
+                "user_info": state.get("user_info", {})
+            }
+            result = self.runnable.invoke(context_state)
 
             if not result.tool_calls and (
                 not result.content
@@ -25,6 +31,7 @@ class Assistant:
                 and not result.content[0].get("text")
             ):
                 messages = state["messages"] + [("user", "Respond with a real output.")]
+                context_state = {**context_state, "messages": messages}
                 state = {**state, "messages": messages}
             else:
                 break

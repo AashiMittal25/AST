@@ -1,5 +1,5 @@
 import requests
-from langchain.tools import Tool
+from langchain_core.tools import tool
 from models.product_dto import ProductDTO
 from utility.config import PRODUCT_SERVICE_URL
 
@@ -7,38 +7,50 @@ from utility.config import PRODUCT_SERVICE_URL
 # PUBLIC/PRIMARY AGENT TOOLS
 # -------------------------------
 
-@Tool(name="GetAllCoupons", description="Get all available coupons", return_direct=True)
-def get_all_coupons():
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/all")
+@tool
+def get_all_coupons(jwt_token: str = "") -> list:
+    """Get all available coupons"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/all", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]
 
-@Tool(name="GetCouponsByType", description="Get coupons by their type", return_direct=True)
-def get_by_type(type_name: str):
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/type/{type_name}")
+@tool
+def get_by_type(type_name: str, jwt_token: str = "") -> list:
+    """Get coupons by their type"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/type/{type_name}", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]
 
-@Tool(name="GetCouponsByCategory", description="Get coupons by their category", return_direct=True)
-def get_by_category(category: str):
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/category/{category}")
+@tool
+def get_by_category(category: str, jwt_token: str = "") -> list:
+    """Get coupons by their category"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/category/{category}", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]
 
-@Tool(name="GetCouponsByCompany", description="Get coupons by the company name", return_direct=True)
-def get_by_company(company: str):
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/company/{company}")
+@tool
+def get_by_company(company: str, jwt_token: str = "") -> list:
+    """Get coupons by the company name"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/company/{company}", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]
 
-@Tool(name="GetActiveCoupons", description="Get all active coupons", return_direct=True)
-def get_active_coupons():
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/active/true")
+@tool
+def get_active_coupons(jwt_token: str = "") -> list:
+    """Get all active coupons"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/active/true", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]
     
-@Tool(name="GetInactiveCoupons", description="Get all inactive coupons", return_direct=True)
-def get_inactive_coupons():
-    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/active/false")
+@tool
+def get_inactive_coupons(jwt_token: str = "") -> list:
+    """Get all inactive coupons"""
+    headers = {"Authorization": f"Bearer {jwt_token}"} if jwt_token else {}
+    response = requests.get(f"{PRODUCT_SERVICE_URL}/products/active/false", headers=headers)
     response.raise_for_status()
     return [ProductDTO(**prod) for prod in response.json()]

@@ -48,10 +48,12 @@ if client:
     db = client[DB_NAME]
     kb_collection = db[COLLECTION_NAME]
     users_collection = db["users"]
+    sessions_collection = db["sessions"]
 else:
     db = None
     kb_collection = None
     users_collection = None
+    sessions_collection = None
  
 # Azure OpenAI Configuration
 llm = AzureChatOpenAI(
@@ -70,7 +72,16 @@ embeddings = AzureOpenAIEmbeddings(
 )
  
 # JWT Configuration
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
-JWT_ALGORITHM = os.getenv("JWT_ALGORITHM")
+JWT_SECRET_KEY = os.getenv("JWT_SECRET", "your-default-secret-key")
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", 24))
+
+# API Gateway URL (all requests go through gateway)
+API_GATEWAY_URL = os.getenv("API_GATEWAY_URL", "http://localhost:8080")
+
+# Service URLs (via API Gateway)
+PRODUCT_SERVICE_URL = API_GATEWAY_URL
+CART_SERVICE_URL = API_GATEWAY_URL
+PAYMENT_SERVICE_URL = API_GATEWAY_URL
+USER_SERVICE_URL = API_GATEWAY_URL
  
