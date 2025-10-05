@@ -10,7 +10,7 @@ from langgraph.prebuilt import tools_condition
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.prebuilt import ToolNode
-
+from utility.config import aclient
 
 def create_entry_node(assistant_name: str, new_dialog_state: str) -> Callable:
     def entry_node(state: State) -> dict:
@@ -47,7 +47,18 @@ def handle_tool_error(state) -> dict:
 
 
 def create_tool_node_with_fallback(tools: list) -> dict:
-    return ToolNode(tools).with_fallbacks(
+    def tool_node_with_jwt(state: State):
+        # Set JWT token for order tools
+        jwt_token = state.get("jwt_token", "")
+        if jwt_token:
+            from tools.order_tools import set_jwt_token
+            set_jwt_token(jwt_token)
+        
+        # Execute the tool node
+        tool_node = ToolNode(tools)
+        return tool_node.invoke(state)
+    
+    return RunnableLambda(tool_node_with_jwt).with_fallbacks(
         [RunnableLambda(handle_tool_error)], exception_key="error"
     )
 
@@ -182,7 +193,7 @@ def route_to_workflow(
 
 builder.add_conditional_edges("fetch_user_info", route_to_workflow)
 
-from utility.config import aclient
+
 
 async_memory = AsyncMongoDBSaver(
     client=aclient,

@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from routes.session_routes import router
+from routes.checkpointer_routes import router as checkpointer_router
 
 app = FastAPI(
     title="Multi-Agent Chatbot", 
@@ -31,10 +32,10 @@ def custom_openapi():
         }
     }
     
-    # Apply security to all endpoints
+    # Apply security to all endpoints except root/health
     for path in openapi_schema["paths"]:
         for method in openapi_schema["paths"][path]:
-            if method != "get" or "chat" in path:
+            if path not in ["/", "/health", "/test-auth"]:
                 openapi_schema["paths"][path][method]["security"] = [
                     {"BearerAuth": []}
                 ]
@@ -55,6 +56,7 @@ app.add_middleware(
 
 # Include routes
 app.include_router(router)
+app.include_router(checkpointer_router, prefix="/checkpointer", tags=["Checkpointer"])
 
 @app.get("/")
 async def root():

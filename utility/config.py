@@ -4,7 +4,6 @@ from pymongo import MongoClient
 from pymongo import AsyncMongoClient
 from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings
  
- 
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '..', '.env'))
  
 # MongoDB Configuration
