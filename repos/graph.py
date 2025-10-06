@@ -11,6 +11,10 @@ from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.prebuilt import ToolNode
 from utility.config import aclient
+from tools.order_tools import set_jwt_token as set_order_jwt
+from tools.product_tools import set_jwt_token as set_product_jwt
+from langchain_core.runnables import RunnableLambda, RunnableConfig
+
 
 def create_entry_node(assistant_name: str, new_dialog_state: str) -> Callable:
     def entry_node(state: State) -> dict:
@@ -47,16 +51,15 @@ def handle_tool_error(state) -> dict:
 
 
 def create_tool_node_with_fallback(tools: list) -> dict:
-    def tool_node_with_jwt(state: State):
-        # Set JWT token for order tools
-        jwt_token = state.get("jwt_token", "")
+    def tool_node_with_jwt(state: State, config: RunnableConfig = None):
+        # Get JWT token from config
+        jwt_token = config.get("configurable", {}).get("jwt_token", "") if config else ""
         if jwt_token:
-            from tools.order_tools import set_jwt_token
-            set_jwt_token(jwt_token)
-        
+            set_order_jwt(jwt_token)
+            set_product_jwt(jwt_token)
         # Execute the tool node
         tool_node = ToolNode(tools)
-        return tool_node.invoke(state)
+        return tool_node.invoke(state, config)
     
     return RunnableLambda(tool_node_with_jwt).with_fallbacks(
         [RunnableLambda(handle_tool_error)], exception_key="error"
@@ -89,8 +92,7 @@ builder = StateGraph(State)
 
 def user_info(state: State):
     return {
-        "user_info": state.get("user_info", {}),
-        "jwt_token": state.get("jwt_token", "")
+        "user_info": state.get("user_info", {})
     }
 
 builder.add_node("fetch_user_info", user_info)
@@ -199,8 +201,17 @@ async_memory = AsyncMongoDBSaver(
     client=aclient,
     db_name="multiagent_checkpointer"
 )
-
 graph = builder.compile(checkpointer=async_memory)
 
 # Graph visualization disabled for production
 print("Multi-agent graph compiled successfully")
+
+# Visualize the graph
+try:
+    png_bytes = graph.get_graph().draw_mermaid_png()
+    with open('graph_structure.png', 'wb') as f:
+        f.write(png_bytes)
+    print('Graph saved to graph_structure.png')
+except Exception as e:
+    print(f"Graph visualization failed: {e}")
+

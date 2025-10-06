@@ -66,10 +66,14 @@ async def chat_query(
         # Prepare state for LangGraph RAG pipeline
         state = {
             "messages": [{"type": "human", "content": query_data.query}],
-            "user_info": user_info,
-            "jwt_token": jwt_token
+            "user_info": user_info
         }
-        config = {"configurable": {"thread_id": session_obj.session_id}}
+        config = {
+            "configurable": {
+                "thread_id": session_obj.session_id,
+                "jwt_token": jwt_token
+            }
+        }
         
         # Check if user has any documents
         doc_count = kb_collection.count_documents({"user_id": user_info["user_id"]}) if kb_collection is not None else 0

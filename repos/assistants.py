@@ -4,7 +4,6 @@ from langchain_core.prompts import ChatPromptTemplate
 import datetime
 from utility.config import llm
 from pydantic import BaseModel, Field
-
 from repos.state import State
 from tools.primary_tools import get_all_coupons, get_by_type, get_by_category, get_by_company, get_active_coupons, get_inactive_coupons
 from tools.product_tools import add_product, update_product, delete_product, get_my_coupons
@@ -17,10 +16,13 @@ class Assistant:
 
     def __call__(self, state: State, config: RunnableConfig):
         while True:
+            # Get JWT token from config
+            jwt_token = config.get("configurable", {}).get("jwt_token", "")
+            
             # Pass JWT token and user info to the runnable context
             context_state = {
                 **state,
-                "jwt_token": state.get("jwt_token", ""),
+                "jwt_token": jwt_token,
                 "user_info": state.get("user_info", {})
             }
             result = self.runnable.invoke(context_state)
@@ -45,21 +47,6 @@ class CompleteOrEscalate(BaseModel):
     cancel: bool = True
     reason: str
 
-    # class Config:
-    #     json_schema_extra = {
-    #         "example": {
-    #             "cancel": True,
-    #             "reason": "User changed their mind about the current task.",
-    #         },
-    #         "example 2": {
-    #             "cancel": True,
-    #             "reason": "I have fully completed the task.",
-    #         },
-    #         "example 3": {
-    #             "cancel": False,
-    #             "reason": "I need to search the user's emails or calendar for more information.",
-    #         },
-    #     }
 
 # Product Assistant
 
