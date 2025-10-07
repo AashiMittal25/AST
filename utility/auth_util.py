@@ -1,6 +1,6 @@
 import jwt
 import requests
-from utility.config import JWT_SECRET_KEY
+from utility.config import JWT_SECRET_KEY, USER_SERVICE_URL
 
 def extract_username_from_jwt(token: str) -> str:
     try:
@@ -36,6 +36,19 @@ def fetch_user_info_from_backend(username: str, jwt_token: str) -> dict:
     except:
         return {}
 
+def is_user_authenticated(token: str) -> bool:
+    """Check if user is authenticated with valid JWT"""
+    return bool(token and validate_jwt(token))
+
+def get_guest_user_info() -> dict:
+    """Return guest user info for unauthenticated users"""
+    return {
+        "user_id": "guest",
+        "username": "guest",
+        "role": "guest",
+        "is_authenticated": False
+    }
+
 def extract_user_info_from_jwt(token: str) -> dict:
     try:
         payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=["HS256"])
@@ -44,6 +57,7 @@ def extract_user_info_from_jwt(token: str) -> dict:
         # Fetch complete user info from backend
         user_info = fetch_user_info_from_backend(username, token)
         if user_info:
+            user_info["is_authenticated"] = True
             return user_info
         
         # Fallback to JWT claims if backend call fails
@@ -51,7 +65,8 @@ def extract_user_info_from_jwt(token: str) -> dict:
             "username": username,
             "user_id": username,
             "role": payload.get("role", ""),
-            "issuer": payload.get("iss", "")
+            "issuer": payload.get("iss", ""),
+            "is_authenticated": True
         }
     except:
-        return {}
+        return get_guest_user_info()

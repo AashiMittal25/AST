@@ -11,8 +11,6 @@ from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.prebuilt import ToolNode
 from utility.config import aclient
-from tools.order_tools import set_jwt_token as set_order_jwt
-from tools.product_tools import set_jwt_token as set_product_jwt
 from langchain_core.runnables import RunnableLambda, RunnableConfig
 
 
@@ -51,17 +49,7 @@ def handle_tool_error(state) -> dict:
 
 
 def create_tool_node_with_fallback(tools: list) -> dict:
-    def tool_node_with_jwt(state: State, config: RunnableConfig = None):
-        # Get JWT token from config
-        jwt_token = config.get("configurable", {}).get("jwt_token", "") if config else ""
-        if jwt_token:
-            set_order_jwt(jwt_token)
-            set_product_jwt(jwt_token)
-        # Execute the tool node
-        tool_node = ToolNode(tools)
-        return tool_node.invoke(state, config)
-    
-    return RunnableLambda(tool_node_with_jwt).with_fallbacks(
+    return ToolNode(tools).with_fallbacks(
         [RunnableLambda(handle_tool_error)], exception_key="error"
     )
 
@@ -165,9 +153,16 @@ def route_primary_assistant(
         return END
     tool_calls = state["messages"][-1].tool_calls
     if tool_calls:
+        user_info = state.get("user_info", {})
+        is_authenticated = user_info.get("is_authenticated", False)
+        
         if tool_calls[0]["name"] == ToProductAssistant.__name__:
+            if not is_authenticated:
+                return "primary_assistant_tools"  # Will use require_login_message
             return "enter_product"
         elif tool_calls[0]["name"] == ToOrderAssistant.__name__:
+            if not is_authenticated:
+                return "primary_assistant_tools"  # Will use require_login_message
             return "enter_order"
         return "primary_assistant_tools"
     raise ValueError("Invalid route")

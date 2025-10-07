@@ -1,6 +1,5 @@
 from pydantic import BaseModel
 from typing import Optional
-from datetime import date
 
 class ProductDTO(BaseModel):
     id: Optional[int] = None
@@ -11,8 +10,8 @@ class ProductDTO(BaseModel):
     category: Optional[str] = None
     price: float
     discount: Optional[float] = 0.0
-    startDate: Optional[date] = None
-    endDate: Optional[date] = None
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
     isActive: Optional[bool] = True
     merchantName: Optional[str] = None
     imageURL: Optional[str] = None

@@ -3,8 +3,10 @@ from typing import Optional
 from pydantic import BaseModel
 from repos.graph import graph
 from utility.config import kb_collection
-from utility.auth_util import extract_user_info_from_jwt, validate_jwt
+from utility.auth_util import extract_user_info_from_jwt, validate_jwt, is_user_authenticated, get_guest_user_info
+from utility.faq_loader import search_faqs
 from models.session import Session
+import uuid
 
 router = APIRouter()
 
@@ -46,31 +48,44 @@ async def chat_query(
         if not query_data.query or not query_data.query.strip():
             raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-        # Extract JWT token and validate
+        # Extract JWT token and handle guest users
         jwt_token = authorization.replace("Bearer ", "") if authorization else ""
-        if not validate_jwt(jwt_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
         
-        user_info = extract_user_info_from_jwt(jwt_token)
-        
-        # Get or create session
-        session = None
-        if query_data.session_id:
-            session_obj = Session.find_by_id(query_data.session_id)
-            if not session_obj or session_obj.user_id != user_info["user_id"]:
-                raise HTTPException(status_code=404, detail="session not found")
+        if is_user_authenticated(jwt_token):
+            user_info = extract_user_info_from_jwt(jwt_token)
         else:
-            session_obj = Session(user_info["user_id"])
-            session_obj.save()
+            # Guest user - allow access with limited functionality
+            user_info = get_guest_user_info()
+            jwt_token = ""  # Clear invalid token
+        
+        # Get or create session (handle guest users)
+        if query_data.session_id:
+            if user_info["is_authenticated"]:
+                session_obj = Session.find_by_id(query_data.session_id)
+                if not session_obj or session_obj.user_id != user_info["user_id"]:
+                    raise HTTPException(status_code=404, detail="session not found")
+            else:
+                # Guest session - use provided session_id or create temporary one
+                session_id = query_data.session_id
+        else:
+            if user_info["is_authenticated"]:
+                session_obj = Session(user_info["user_id"])
+                session_obj.save()
+            else:
+                # Create temporary session for guest
+                session_id = f"guest_{str(uuid.uuid4())[:8]}"
 
         # Prepare state for LangGraph RAG pipeline
         state = {
             "messages": [{"type": "human", "content": query_data.query}],
             "user_info": user_info
         }
+        # Handle session ID for both authenticated and guest users
+        thread_id = session_obj.session_id if user_info["is_authenticated"] else session_id
+        
         config = {
             "configurable": {
-                "thread_id": session_obj.session_id,
+                "thread_id": thread_id,
                 "jwt_token": jwt_token
             }
         }
@@ -121,15 +136,19 @@ async def chat_query(
         
         print(f"EXTRACTED ANSWER: {answer}")
 
-        # Save the session messages
-        session_obj.add_message('user', query_data.query)
-        session_obj.add_message('assistant', answer, sources)
-        session_obj.save()
+        # Save the session messages (only for authenticated users)
+        if user_info["is_authenticated"]:
+            session_obj.add_message('user', query_data.query)
+            session_obj.add_message('assistant', answer, sources)
+            session_obj.save()
+            return_session_id = session_obj.session_id
+        else:
+            return_session_id = session_id
 
         return {
             "answer": answer,
             "sources": sources,
-            "session_id": session_obj.session_id
+            "session_id": return_session_id
         }
     except HTTPException:
         raise
@@ -142,17 +161,22 @@ async def chat_query(
 async def create_session(authorization: str = Header(None)):
     try:
         jwt_token = authorization.replace("Bearer ", "") if authorization else ""
-        if not validate_jwt(jwt_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
         
-        user_info = extract_user_info_from_jwt(jwt_token)
-        session_obj = Session(user_info["user_id"])
-        session_obj.save()
-        
-        return {
-            "session_id": session_obj.session_id,
-            "message": "New session created"
-        }
+        if is_user_authenticated(jwt_token):
+            user_info = extract_user_info_from_jwt(jwt_token)
+            session_obj = Session(user_info["user_id"])
+            session_obj.save()
+            return {
+                "session_id": session_obj.session_id,
+                "message": "New session created"
+            }
+        else:
+            # Guest session
+            guest_session_id = f"guest_{str(uuid.uuid4())[:8]}"
+            return {
+                "session_id": guest_session_id,
+                "message": "Guest session created"
+            }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -160,8 +184,8 @@ async def create_session(authorization: str = Header(None)):
 async def get_sessions(authorization: str = Header(None)):
     try:
         jwt_token = authorization.replace("Bearer ", "") if authorization else ""
-        if not validate_jwt(jwt_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        if not is_user_authenticated(jwt_token):
+            raise HTTPException(status_code=401, detail="Login required to access session history")
         
         user_info = extract_user_info_from_jwt(jwt_token)
         sessions = Session.find_by_user(user_info["user_id"])
@@ -188,8 +212,13 @@ async def get_session(session_id: str, authorization: str = Header(None)):
             raise HTTPException(status_code=400, detail="Invalid session ID format")
         
         jwt_token = authorization.replace("Bearer ", "") if authorization else ""
-        if not validate_jwt(jwt_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        
+        # Guest sessions don't have persistent storage
+        if session_id.startswith("guest_"):
+            raise HTTPException(status_code=404, detail="Guest sessions are not stored")
+        
+        if not is_user_authenticated(jwt_token):
+            raise HTTPException(status_code=401, detail="Login required to access session history")
         
         user_info = extract_user_info_from_jwt(jwt_token)
         session_obj = Session.find_by_id(session_id)
@@ -215,9 +244,13 @@ async def delete_session(session_id: str, authorization: str = Header(None)):
         if not session_id.replace('-', '').replace('_', '').isalnum():
             raise HTTPException(status_code=400, detail="Invalid session ID format")
         
+        # Guest sessions don't need deletion
+        if session_id.startswith("guest_"):
+            return {"message": "Guest session cleared"}
+        
         jwt_token = authorization.replace("Bearer ", "") if authorization else ""
-        if not validate_jwt(jwt_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing JWT token")
+        if not is_user_authenticated(jwt_token):
+            raise HTTPException(status_code=401, detail="Login required to delete sessions")
         
         user_info = extract_user_info_from_jwt(jwt_token)
         print(f"Attempting to delete session: {session_id} for user: {user_info['user_id']}")
@@ -236,13 +269,11 @@ async def delete_session(session_id: str, authorization: str = Header(None)):
         from utility.config import aclient
         if aclient is not None:
             try:
-                import asyncio
                 async def delete_checkpoint():
                     checkpoints_collection = aclient["rag_checkpointer"]["checkpoints"]
                     result = await checkpoints_collection.delete_many({"thread_id": session_id})
                     print(f"Checkpoint deletion result: {result.deleted_count} documents deleted")
                 
-                # Use direct await instead of creating new event loop
                 await delete_checkpoint()
             except Exception as checkpoint_error:
                 print(f"Error deleting checkpoint: {checkpoint_error}")

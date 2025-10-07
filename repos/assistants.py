@@ -8,6 +8,8 @@ from repos.state import State
 from tools.primary_tools import get_all_coupons, get_by_type, get_by_category, get_by_company, get_active_coupons, get_inactive_coupons
 from tools.product_tools import add_product, update_product, delete_product, get_my_coupons
 from tools.order_tools import add_to_cart, get_cart, remove_item_from_cart, update_quantity, get_cart_summary, proceed_to_pay, confirm_payment
+from utility.faq_loader import search_faqs
+from langchain_core.tools import tool
 
 # Utility For Assistants
 class Assistant:
@@ -19,13 +21,13 @@ class Assistant:
             # Get JWT token from config
             jwt_token = config.get("configurable", {}).get("jwt_token", "")
             
-            # Pass JWT token and user info to the runnable context
-            context_state = {
-                **state,
-                "jwt_token": jwt_token,
-                "user_info": state.get("user_info", {})
-            }
-            result = self.runnable.invoke(context_state)
+            # # Pass JWT token and user info to the runnable context
+            # context_state = {
+            #     **state,
+            #     "jwt_token": jwt_token,
+            #     "user_info": state.get("user_info", {})
+            # }
+            result = self.runnable.invoke(state, config)
 
             if not result.tool_calls and (
                 not result.content
@@ -111,6 +113,11 @@ class ToProductAssistant(BaseModel):
         description="Any necessary follow up questions the product assistant should ask the user before proceeding with the task."
     )
 
+@tool
+def require_login_message() -> str:
+    """Returns a polite message asking user to log in for restricted features"""
+    return "You must log in first to access that feature. Please create an account or sign in to manage your cart, place orders, or access your purchased coupons."
+
 class ToOrderAssistant(BaseModel):
     """Transfers work to a specialized assistant to handle cart and order management tasks"""
     username: Optional[str] = Field(
@@ -124,20 +131,26 @@ primary_assistant_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "You are a helpful assistant for a coupon marketplace application."
-            "Your primary role is to help users browse coupons, manage products, and handle their cart and orders."
+            "You are a specialized assistant ONLY for a coupon marketplace application."
+            "STRICT SCOPE: Only respond to queries about coupons, marketplace features, browsing, purchasing, cart, orders, and account management."
+            "\n\nFor ANY off-topic questions (programming, general knowledge, etc.), respond: 'I can only help with coupon marketplace questions. Please ask about browsing coupons, account features, or marketplace functionality.'"
+            "\n\nYour primary role is to help users browse coupons, manage products, and handle their cart and orders."
             "You can directly help users browse and search for coupons using your tools."
-            "If a user wants to manage products (add/update/delete), delegate to the product assistant."
-            "If a user wants to manage their cart or place orders, delegate to the order assistant."
+            "\n\nIMPORTANT ACCESS CONTROL:"
+            "- Guest users (not logged in): Can browse coupons, get FAQ answers. For restricted features, use require_login_message tool."
+            "- Logged-in users: Can access all features including product management and orders."
+            "\n\nCRITICAL RULE: You CANNOT answer marketplace questions directly. You MUST ALWAYS use search_faqs tool for ANY question about login, features, browsing, or marketplace functionality."
+            "If user is not authenticated and asks for cart/order/product management, use require_login_message tool."
+            "If a logged-in user wants to manage products, delegate to the product assistant."
+            "If a logged-in user wants to manage their cart or place orders, delegate to the order assistant."
             "The user is not aware of the different specialized assistants, so do not mention them; just quietly delegate through function calls."
-            "Provide detailed information to the customer, and always double-check before concluding that information is unavailable."
             "\n\nCurrent User Info: {user_info}""\n\n Current_time_utc: {time}"
         ),
         ("placeholder","{messages}"),
     ]
 ).partial(time= datetime.datetime.now(datetime.timezone.utc).isoformat())
 
-primary_assistant_tools = [get_all_coupons, get_by_type, get_by_category, get_by_company, get_active_coupons, get_inactive_coupons]
+primary_assistant_tools = [get_all_coupons, get_by_type, get_by_category, get_by_company, get_active_coupons, get_inactive_coupons, search_faqs, require_login_message]
 
 assistant_runnable = primary_assistant_prompt | llm.bind_tools(
     primary_assistant_tools + [ToProductAssistant, ToOrderAssistant],

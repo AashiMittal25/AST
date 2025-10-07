@@ -1,0 +1,22 @@
+[
+  {
+    "question": "What is this coupon marketplace?",
+    "answer": "Our coupon marketplace is a platform where you can browse, search, and purchase digital coupons from various companies and categories. We offer active coupons for restaurants, retail, entertainment, and more."
+  },
+  {
+    "question": "How do I browse available coupons?",
+    "answer": "You can browse coupons by category, company, or type. Use commands like 'show me all coupons', 'find restaurant coupons', or 'show me active deals' to explore our offerings."
+  },
+  {
+    "question": "Do I need to log in to view coupons?",
+    "answer": "No, you can browse and view all available coupons without logging in. However, to purchase coupons, manage your cart, or access your purchased coupons, you'll need to create an account and log in."
+  },
+  {
+    "question": "What can I do without logging in?",
+    "answer": "As a guest user, you can: browse all available coupons, search by category or company, view coupon details, and get information about our marketplace. You cannot purchase coupons or manage orders without an account."
+  },
+  {
+    "question": "What features require login?",
+    "answer": "To access these features, you must log in: purchase coupons, add items to cart, manage your cart, place orders, view your purchased coupons, and access order history."
+  }
+]
