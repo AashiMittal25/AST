@@ -76,16 +76,16 @@ def get_cart_summary(username: str, config: RunnableConfig) -> CartSummaryRespon
 # PAYMENT SERVICE TOOLS
 # -------------------------------
 
-@tool
-def proceed_to_pay(username: str, config: RunnableConfig) -> CreateOrderResponse:
-    """Initiate the payment process for the user's cart (requires login)"""
-    jwt_token = config.get("configurable", {}).get("jwt_token", "")
-    if not jwt_token:
-        raise ValueError("You must log in first to access that feature.")
-    headers = {"Authorization": f"Bearer {jwt_token}"}
-    response = requests.post(f"{PAYMENT_SERVICE_URL}/payments/create/{username}", headers=headers)
-    response.raise_for_status()
-    return CreateOrderResponse(**response.json())
+# @tool
+# def proceed_to_pay(username: str, config: RunnableConfig) -> CreateOrderResponse:
+#     """Initiate the payment process for the user's cart (requires login)"""
+#     jwt_token = config.get("configurable", {}).get("jwt_token", "")
+#     if not jwt_token:
+#         raise ValueError("You must log in first to access that feature.")
+#     headers = {"Authorization": f"Bearer {jwt_token}"}
+#     response = requests.post(f"{PAYMENT_SERVICE_URL}/payments/create/{username}", headers=headers)
+#     response.raise_for_status()
+#     return CreateOrderResponse(**response.json())
 
 @tool
 def confirm_payment(order_id: str, username: str, config: RunnableConfig) -> dict:
@@ -97,3 +97,28 @@ def confirm_payment(order_id: str, username: str, config: RunnableConfig) -> dic
     response = requests.put(f"{PAYMENT_SERVICE_URL}/payments/confirmPayment/{order_id}/{username}", headers=headers)
     response.raise_for_status()
     return {"message": response.text}
+
+
+
+@tool
+def proceed_to_pay(username: str, config: RunnableConfig) -> dict:
+    """Initiate payment process and return payment URL (requires login)"""
+    jwt_token = config.get("configurable", {}).get("jwt_token", "")
+    if not jwt_token:
+        raise ValueError("You must log in first to access that feature.")
+    headers = {"Authorization": f"Bearer {jwt_token}"}
+    response = requests.post(f"{PAYMENT_SERVICE_URL}/payments/create/{username}", headers=headers)
+    response.raise_for_status()
+    order_data = CreateOrderResponse(**response.json())
+    
+    # Use correct attribute name: orderId (not order_id)
+    payment_url = f"http://localhost:4200/payment?orderId={order_data.orderId}&amount={order_data.amount}"
+    
+    return {
+        "order_id": order_data.orderId,
+        "amount": order_data.amount,
+        "status": order_data.status,
+        "payment_url": payment_url,
+        "message": f"Click the link below to complete payment of ₹{order_data.amount}:\n{payment_url}"
+    }
+
