@@ -18,5 +18,65 @@
   {
     "question": "What features require login?",
     "answer": "To access these features, you must log in: purchase coupons, add items to cart, manage your cart, place orders, view your purchased coupons, and access order history."
+  },
+  {
+    "question": "How do I create an account?",
+    "answer": "To create an account, click the 'Sign Up' button and provide your email, username, and password. You'll receive a confirmation email to verify your account before you can start purchasing coupons."
+  },
+  {
+    "question": "How do I add coupons to my cart?",
+    "answer": "Once logged in, browse coupons and click 'Add to Cart' on any coupon you want to purchase. You can view and manage your cart items before proceeding to checkout."
+  },
+  {
+    "question": "How do I pay for coupons?",
+    "answer": "After adding coupons to your cart, click 'Proceed to Payment'. We support secure payment processing through Razorpay. You'll be redirected to complete your payment safely."
+  },
+  {
+    "question": "What payment methods do you accept?",
+    "answer": "We accept all major payment methods through Razorpay including credit cards, debit cards, UPI, net banking, and digital wallets for secure transactions."
+  },
+  {
+    "question": "How do I view my purchased coupons?",
+    "answer": "After logging in, you can view all your purchased coupons in your account dashboard. Your coupons will show their status (active, used, expired) and validity dates."
+  },
+  {
+    "question": "Can I cancel or refund a coupon purchase?",
+    "answer": "Refund policies vary by merchant. Digital coupons are generally non-refundable once purchased, but please contact our support team for specific cases or technical issues."
+  },
+  {
+    "question": "How long are coupons valid?",
+    "answer": "Each coupon has its own validity period set by the merchant. You can see the start and end dates for each coupon in the coupon details before purchasing."
+  },
+  {
+    "question": "Can I use a coupon multiple times?",
+    "answer": "Most coupons are single-use only. Once you use a coupon at the merchant, it will be marked as 'used' and cannot be used again. Check individual coupon terms for specific usage rules."
+  },
+  {
+    "question": "What categories of coupons are available?",
+    "answer": "We offer coupons across multiple categories including Electronics, Food & Dining, Fashion, Travel, Entertainment, Health & Beauty, Home & Garden, and many more."
+  },
+  {
+    "question": "How do I search for specific coupons?",
+    "answer": "You can search by asking for coupons by category ('show electronics coupons'), by company ('find Amazon deals'), or by type ('show me paid coupons'). Our AI assistant will help you find relevant offers."
+  },
+  {
+    "question": "What's the difference between free and paid coupons?",
+    "answer": "Free coupons can be claimed at no cost, while paid coupons require purchase. Paid coupons often offer higher discounts or exclusive deals that justify their cost through savings."
+  },
+  {
+    "question": "Can I create or add my own coupons?",
+    "answer": "Only administrators can create, update, or delete coupons on our platform. If you're a business owner interested in listing your coupons, please contact our admin team for partnership opportunities."
+  },
+  {
+    "question": "How do I contact customer support?",
+    "answer": "You can reach our customer support team through the contact form on our website, email us at support@couponmarketplace.com, or use the live chat feature for immediate assistance."
+  },
+  {
+    "question": "Is my payment information secure?",
+    "answer": "Yes, we use industry-standard encryption and secure payment processing through Razorpay. We never store your payment details on our servers, ensuring your financial information remains protected."
+  },
+  {
+    "question": "Can I share coupons with others?",
+    "answer": "Purchased coupons are tied to your account and are generally non-transferable. Each coupon is meant for personal use by the account holder who purchased it."
   }
 ]

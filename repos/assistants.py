@@ -6,8 +6,8 @@ from utility.config import llm
 from pydantic import BaseModel, Field
 from repos.state import State
 from tools.primary_tools import get_all_coupons, get_by_type, get_by_category, get_by_company, get_active_coupons, get_inactive_coupons
-from tools.product_tools import add_product, update_product, delete_product, get_my_coupons
-from tools.order_tools import add_to_cart, get_cart, remove_item_from_cart, update_quantity, get_cart_summary, proceed_to_pay, confirm_payment
+from tools.product_tools import add_product, update_product, delete_product
+from tools.order_tools import add_to_cart, get_cart, remove_item_from_cart, update_quantity, get_cart_summary, proceed_to_pay, confirm_payment, get_cart_both_paid_and_unpaid, get_my_coupons
 from utility.faq_loader import search_faqs
 from langchain_core.tools import tool
 
@@ -76,7 +76,7 @@ product_prompt = ChatPromptTemplate.from_messages(
     ]
 ).partial(time= datetime.datetime.now(datetime.timezone.utc).isoformat())
 
-product_tools = [add_product, update_product, delete_product, get_my_coupons]
+product_tools = [add_product, update_product, delete_product]
 
 product_runnable = product_prompt | llm.bind_tools(product_tools + [CompleteOrEscalate])
 
@@ -88,7 +88,8 @@ order_prompt = ChatPromptTemplate.from_messages(
         (
             "system",
             "You are a specialized assistant for handling cart and order management tasks."
-            "You can add items to cart, manage cart contents, process payments and handle orders."
+            "You can add items to cart, manage cart contents, process payments, handle orders and view user's purchased coupons."
+            "when user ask to return their cart items use get_cart and when user ask to return their coupons use get_my_coupons"
             "Try to fill the details with the information already provided by the user."
             "The primary assistant will delegate the work to you whenever the user needs help with cart or order management."
             "If you need more information or the customer changes their mind, escalate the task back to the main assistant."
@@ -103,7 +104,7 @@ order_prompt = ChatPromptTemplate.from_messages(
     ]
 ).partial(time= datetime.datetime.now(datetime.timezone.utc).isoformat())
 
-order_tools = [add_to_cart, get_cart, remove_item_from_cart, update_quantity, get_cart_summary, proceed_to_pay, confirm_payment]
+order_tools = [add_to_cart, get_cart, remove_item_from_cart, update_quantity, get_cart_summary, proceed_to_pay, confirm_payment, get_my_coupons, get_cart_both_paid_and_unpaid]
 
 order_runnable = order_prompt | llm.bind_tools(order_tools + [CompleteOrEscalate])
 
@@ -143,7 +144,10 @@ primary_assistant_prompt = ChatPromptTemplate.from_messages(
             "\n\nIMPORTANT ACCESS CONTROL:"
             "- Guest users (not logged in): Can browse coupons, get FAQ answers."
             "- For cart/order management: use require_login_message tool"
-            "- For coupon creation/modification: Reply politely with something like this : Creating, updating, or deleting coupons requires administrator privileges. Please log in with an admin account to access these features."
+            "- When user asks for their coupons, use get_my_coupons tool with their username from user_info('my coupons', 'get my coupons'): delegate to product assistant using ToProductAssistant tool"
+            "- For coupon creation/modification: check the user info for the person that if the user is authenticated"
+            " -if not authenticated or if role is user then reply politely with something like this : Creating, updating, or deleting coupons requires administrator privileges. Please log in with an admin account to access these features."
+            "- if authenticated and the role is admin delegate to product assistant using ToProductAssistant tool"
             "- Logged-in users: Can access all features including product management and orders."
             "\n\nCRITICAL RULE: You CANNOT answer marketplace questions directly. You MUST ALWAYS use search_faqs tool for ANY question about login, features, browsing, or marketplace functionality."
             "If user is not authenticated and asks for cart/order/product management, use require_login_message tool."

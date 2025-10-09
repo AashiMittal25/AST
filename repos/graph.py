@@ -197,6 +197,7 @@ async_memory = AsyncMongoDBSaver(
     db_name="multiagent_checkpointer"
 )
 graph = builder.compile(checkpointer=async_memory)
+guest_graph = builder.compile()
 
 # Graph visualization disabled for production
 print("Multi-agent graph compiled successfully")

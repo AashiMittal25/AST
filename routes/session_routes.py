@@ -83,31 +83,31 @@ async def chat_query(
         # Handle session ID for both authenticated and guest users
         thread_id = session_obj.session_id if user_info["is_authenticated"] else session_id
         
-        config = {
-            "configurable": {
-                "thread_id": thread_id,
-                "jwt_token": jwt_token
+        # config = {
+        #     "configurable": {
+        #         "thread_id": thread_id,
+        #         "jwt_token": jwt_token
+        #     }
+        # }
+        
+        # Use different graph based on authentication
+        if user_info["is_authenticated"]:
+            config = {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "jwt_token": jwt_token
+                }
             }
-        }
-        
-        # Check if user has any documents
-        doc_count = kb_collection.count_documents({"user_id": user_info["user_id"]}) if kb_collection is not None else 0
-        print(f"USER HAS {doc_count} DOCUMENT CHUNKS IN KB")
-        
-        # Check what's actually in the database
-        if kb_collection is not None:
-            sample_doc = kb_collection.find_one({"user_id": user_info["user_id"]})
-            if sample_doc:
-                print(f"SAMPLE DOCUMENT KEYS: {list(sample_doc.keys())}")
-                print(f"HAS EMBEDDING: {'embedding' in sample_doc}")
-                if 'content' in sample_doc:
-                    print(f"CONTENT PREVIEW: {sample_doc['content'][:100]}...")
-        
-        print("STATE SENT TO LANGGRAPH:", state)
-        print("CONFIG SENT TO LANGGRAPH:", config)
-        # Run the async graph (RAG pipeline)
-        result = await graph.ainvoke(state, config)
-        print("RESULT FROM LANGGRAPH:", result)
+            result = await graph.ainvoke(state, config)
+        else:
+            # Guest users - use graph without checkpointer
+            config = {
+                "configurable": {
+                    "jwt_token": jwt_token
+                }
+            }
+            from repos.graph import guest_graph
+            result = await guest_graph.ainvoke(state, config)
 
         # Extract answer and sources
         answer = ""

@@ -23,7 +23,7 @@ def add_to_cart(cart_item: CartItemDTO, config: RunnableConfig) -> CartItemDTO:
     return CartItemDTO(**response.json())
 
 @tool
-def get_cart(username: str, config: RunnableConfig) -> list:
+def get_cart_both_paid_and_unpaid(username: str, config: RunnableConfig) -> list:
     """Get all items in the user's cart (requires login)"""
     jwt_token = config.get("configurable", {}).get("jwt_token", "")
     if not jwt_token:
@@ -72,20 +72,45 @@ def get_cart_summary(username: str, config: RunnableConfig) -> CartSummaryRespon
     response.raise_for_status()
     return CartSummaryResponse(**response.json())
 
+@tool
+def get_my_coupons(username: str, config: RunnableConfig) -> list:
+    """Get all paid and grabbed coupons for the user (requires login)"""
+    jwt_token = config.get("configurable", {}).get("jwt_token", "")
+    if not jwt_token:
+        raise ValueError("You must log in first to access that feature.")
+    headers = {"Authorization": f"Bearer {jwt_token}"}
+    try:
+        response = requests.get(f"{CART_SERVICE_URL}/cart/coupons/paid-and-grabbed/{username}", headers=headers)
+        print(f"Coupons API Response Status: {response.status_code}")
+        print(f"Coupons API Response: {response.text}")
+        response.raise_for_status()
+        return [CartItemDTO(**item) for item in response.json()]
+    except Exception as e:
+        print(f"Coupons API Error: {str(e)}")
+        raise ValueError(f"Failed to get coupons: {str(e)}")
+
+@tool
+def get_cart(username: str, config: RunnableConfig) -> list:
+    """Get all unpaid coupons for the user (requires login)"""
+    jwt_token = config.get("configurable", {}).get("jwt_token", "")
+    if not jwt_token:
+        raise ValueError("You must log in first to access that feature.")
+    headers = {"Authorization": f"Bearer {jwt_token}"}
+    try:
+        response = requests.get(f"{CART_SERVICE_URL}/cart/coupons/unpaid/{username}", headers=headers)
+        print(f"Cart API Response Status: {response.status_code}")
+        print(f"Cart API Response: {response.text}")
+        response.raise_for_status()
+        return [CartItemDTO(**item) for item in response.json()]
+    except Exception as e:
+        print(f"Cart API Error: {str(e)}")
+        raise ValueError(f"Failed to get cart: {str(e)}")
+
+
 # -------------------------------
 # PAYMENT SERVICE TOOLS
 # -------------------------------
 
-# @tool
-# def proceed_to_pay(username: str, config: RunnableConfig) -> CreateOrderResponse:
-#     """Initiate the payment process for the user's cart (requires login)"""
-#     jwt_token = config.get("configurable", {}).get("jwt_token", "")
-#     if not jwt_token:
-#         raise ValueError("You must log in first to access that feature.")
-#     headers = {"Authorization": f"Bearer {jwt_token}"}
-#     response = requests.post(f"{PAYMENT_SERVICE_URL}/payments/create/{username}", headers=headers)
-#     response.raise_for_status()
-#     return CreateOrderResponse(**response.json())
 
 @tool
 def confirm_payment(order_id: str, username: str, config: RunnableConfig) -> dict:
